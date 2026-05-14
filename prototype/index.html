@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Form Analyzer</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0e14; color: #e6edf3;
+  font-family: -apple-system, "Segoe UI", "Hiragino Sans", sans-serif;
+  min-height: 100vh; padding: 16px;
+}
+.container { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+
+/* Header */
+.header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.logo { font-size: 16px; font-weight: 700; letter-spacing: 1.5px; color: #58d6ff; }
+.header-right { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+
+/* Buttons */
+button, label.btn, select {
+  background: #1f262d; color: #e6edf3; border: 1px solid #2d3640;
+  padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 12px; transition: all 0.15s;
+}
+button:hover, label.btn:hover { background: #2d3640; border-color: #58d6ff; }
+button.primary { background: #58d6ff; color: #0a0e14; border-color: #58d6ff; font-weight: 700; }
+button.primary:hover { background: #7ee0ff; }
+button.primary:disabled { background: #2d3640; color: #6e7681; border-color: #2d3640; cursor: not-allowed; }
+button.active { background: #58d6ff22; border-color: #58d6ff; color: #58d6ff; }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+input[type=file] { display: none; }
+select { padding: 7px 10px; }
+
+/* Stage */
+.stage {
+  position: relative; background: #000; border: 1px solid #1f262d;
+  border-radius: 8px; overflow: hidden; aspect-ratio: 16/9;
+}
+.stage video, .stage canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.stage video { object-fit: contain; }
+.stage canvas { pointer-events: none; }
+.empty {
+  position: absolute; inset: 0; display: flex; align-items: center;
+  justify-content: center; color: #484f58; font-size: 14px; flex-direction: column; gap: 10px;
+}
+
+/* Processing overlay */
+.proc-overlay {
+  position: absolute; inset: 0; background: rgba(10,14,20,0.9);
+  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+}
+.proc-title { font-size: 14px; color: #58d6ff; font-weight: 600; }
+.proc-bar-wrap { width: 320px; background: #1f262d; border-radius: 4px; height: 6px; overflow: hidden; }
+.proc-bar-fill { height: 100%; background: #58d6ff; border-radius: 4px; width: 0%; }
+.proc-text { font-size: 12px; color: #6e7681; font-variant-numeric: tabular-nums; }
+.proc-eta { font-size: 11px; color: #484f58; }
+
+/* Trim panel */
+.trim-panel {
+  background: #161b22; border: 1px solid #2d3640; border-radius: 8px; padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.trim-header { display: flex; justify-content: space-between; align-items: center; }
+.trim-header-label { font-size: 13px; font-weight: 600; color: #e6edf3; }
+.trim-duration { font-size: 12px; }
+.trim-duration.ok { color: #58d6ff; }
+.trim-duration.warn { color: #ff9800; }
+.trim-duration.over { color: #ff7e7e; }
+
+/* Dual-handle range */
+.trim-wrap { position: relative; height: 36px; user-select: none; }
+.trim-track {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  height: 4px; width: 100%; background: #2d3640; border-radius: 2px; pointer-events: none;
+}
+.trim-selected {
+  position: absolute; height: 100%; background: #58d6ff; border-radius: 2px;
+}
+.trim-wrap input[type=range] {
+  position: absolute; top: 0; width: 100%; height: 100%;
+  appearance: none; background: transparent; pointer-events: none; outline: none;
+}
+.trim-wrap input[type=range]::-webkit-slider-thumb {
+  appearance: none; pointer-events: all; cursor: ew-resize;
+  width: 14px; height: 28px; background: #fff; border-radius: 3px;
+  border: 2px solid #58d6ff; box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+}
+.trim-wrap input[type=range]::-moz-range-thumb {
+  pointer-events: all; cursor: ew-resize;
+  width: 14px; height: 28px; background: #fff; border-radius: 3px;
+  border: 2px solid #58d6ff; box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+}
+.trim-times { display: flex; justify-content: space-between; font-size: 11px; color: #6e7681; margin-top: -4px; }
+.trim-times span { font-variant-numeric: tabular-nums; }
+.trim-actions { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+.trim-preview-btn { display: flex; align-items: center; gap: 5px; }
+
+/* Seek bar */
+.seek-row { display: flex; align-items: center; gap: 10px; }
+.time-display { font-size: 12px; color: #6e7681; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 80px; }
+.time-display span { color: #e6edf3; }
+input[type=range].seek-bar {
+  flex: 1; height: 4px; appearance: none; background: #2d3640;
+  border-radius: 2px; outline: none; cursor: pointer; accent-color: #58d6ff;
+}
+
+/* Controls */
+.controls {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  background: #161b22; border: 1px solid #1f262d; border-radius: 8px; padding: 10px 14px;
+}
+.divider { width: 1px; height: 20px; background: #2d3640; margin: 0 4px; }
+.speed-presets { display: flex; gap: 4px; }
+.speed-presets button { padding: 5px 9px; font-size: 11px; min-width: 42px; }
+.speed-slider-wrap { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.speed-slider-wrap label { font-size: 11px; color: #6e7681; }
+input[type=range].speed-slider { width: 100px; accent-color: #58d6ff; height: 4px; }
+.speed-val { font-size: 12px; color: #58d6ff; font-variant-numeric: tabular-nums; min-width: 40px; }
+
+/* Metrics */
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.metric { background: #161b22; border: 1px solid #1f262d; border-radius: 8px; padding: 10px 14px; }
+.metric-label { font-size: 10px; color: #6e7681; text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 3px; }
+.metric-value { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.metric-value .unit { font-size: 11px; color: #6e7681; margin-left: 2px; font-weight: 400; }
+.metric.fps .metric-value { color: #58d6ff; }
+.status-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.status { font-size: 12px; color: #6e7681; }
+.status.error { color: #ff7e7e; }
+.debug { font-size: 11px; color: #484f58; }
+.keys-hint { font-size: 11px; color: #3a4049; margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="logo">FORM ANALYZER</div>
+    <div class="header-right">
+      <label class="btn primary" for="videoFile">動画を選択</label>
+      <input type="file" id="videoFile" accept="video/*">
+      <select id="modelSelect">
+        <option value="heavy" selected>高精度 (heavy)</option>
+        <option value="full">標準 (full)</option>
+        <option value="lite">軽量 (lite)</option>
+      </select>
+      <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:#6e7681;cursor:pointer;">
+        </label>
+    </div>
+  </div>
+
+  <!-- Stage -->
+  <div class="stage" id="stage">
+    <video id="video" preload="auto" muted playsinline></video>
+    <canvas id="canvas"></canvas>
+    <div class="empty" id="empty">
+      <span style="font-size:36px;opacity:.2">▶</span>
+      <span>動画を選択してください</span>
+      <span style="font-size:11px;color:#3a4049">長い動画でもアップロード可能。範囲を指定してから処理します。</span>
+    </div>
+    <div class="proc-overlay" id="procOverlay" style="display:none">
+      <div class="proc-title" id="procTitle">フレームを処理中...</div>
+      <div class="proc-bar-wrap"><div class="proc-bar-fill" id="procBarFill"></div></div>
+      <div class="proc-text" id="procText">0 / 0 フレーム</div>
+      <div class="proc-eta" id="procEta"></div>
+      <button id="cancelBtn" style="margin-top:8px;font-size:11px;">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- Trim panel (TRIM state) -->
+  <div class="trim-panel" id="trimPanel" style="display:none">
+    <div class="trim-header">
+      <span class="trim-header-label">✂ トリミング &nbsp;<span style="font-size:11px;color:#6e7681;font-weight:400">処理する範囲を選択してください（最大60秒）</span></span>
+      <span class="trim-duration" id="trimDuration">—</span>
+    </div>
+    <div class="trim-wrap" id="trimWrap">
+      <div class="trim-track"><div class="trim-selected" id="trimSelected"></div></div>
+      <input type="range" id="trimStartEl" min="0" value="0" step="0.1">
+      <input type="range" id="trimEndEl"   min="0" value="100" step="0.1">
+    </div>
+    <div class="trim-times">
+      <span>開始: <span id="trimStartTime">0:00.0</span></span>
+      <span>終了: <span id="trimEndTime">0:00.0</span></span>
+    </div>
+    <div class="trim-actions">
+      <button id="trimPreviewBtn" class="trim-preview-btn">▶ プレビュー再生</button>
+      <span style="font-size:11px;color:#484f58;margin-left:4px;">クリックで範囲プレビュー</span>
+      <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+        <button id="trimCancelBtn">別の動画を選ぶ</button>
+        <button class="primary" id="trimConfirmBtn">この範囲で処理開始 ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Seek bar (READY state) -->
+  <div class="seek-row" id="seekRow" style="display:none">
+    <div class="time-display"><span id="currentTime">0:00</span></div>
+    <input type="range" class="seek-bar" id="seekBar" min="0" max="1000" value="0" step="1">
+    <div class="time-display" style="text-align:right"><span id="totalTime">0:00</span></div>
+  </div>
+
+  <!-- Playback controls (READY state) -->
+  <div class="controls" id="playerControls" style="display:none">
+    <div style="display:flex;align-items:center;gap:6px;">
+      <button id="playBtn" title="Space">▶</button>
+      <button id="stepBackBtn" title=", キー">⏮ 1f</button>
+      <button id="stepFwdBtn" title=". キー">1f ⏭</button>
+      <button id="fullscreenBtn" title="F">⛶</button>
+      <button id="retrimBtn" title="別の範囲で再処理">✂ 再トリム</button>
+      <button id="skelOnlyBtn" title="スケルトン表示切替">スケルトンのみ</button>
+      <button id="zoomBtn" title="人物がいる領域だけを拡大（全フレーム固定）">🔍 固定ズーム</button>
+      <button id="trackZoomBtn" title="被写体をフレームごとに追従して一定サイズで表示">📍 追従ズーム</button>
+    </div>
+    <div class="divider"></div>
+    <div class="speed-presets" id="speedPresets">
+      <button class="speed-preset" data-speed="0.2">0.2×</button>
+      <button class="speed-preset" data-speed="0.4">0.4×</button>
+      <button class="speed-preset" data-speed="0.6">0.6×</button>
+      <button class="speed-preset" data-speed="0.8">0.8×</button>
+      <button class="speed-preset active" data-speed="1">1.0×</button>
+    </div>
+    <div class="speed-slider-wrap">
+      <label>微調整</label>
+      <input type="range" class="speed-slider" id="speedSlider" min="0.05" max="1" step="0.05" value="1">
+      <span class="speed-val" id="speedVal">1.00×</span>
+    </div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics">
+    <div class="metric fps"><div class="metric-label">FPS</div><div class="metric-value" id="fps">—</div></div>
+    <div class="metric"><div class="metric-label">左 膝</div><div class="metric-value" id="kneeL">—<span class="unit">°</span></div></div>
+    <div class="metric"><div class="metric-label">右 膝</div><div class="metric-value" id="kneeR">—<span class="unit">°</span></div></div>
+    <div class="metric"><div class="metric-label">左 股関節</div><div class="metric-value" id="hipL">—<span class="unit">°</span></div></div>
+    <div class="metric"><div class="metric-label">右 股関節</div><div class="metric-value" id="hipR">—<span class="unit">°</span></div></div>
+    <div class="metric"><div class="metric-label">左 足首</div><div class="metric-value" id="ankleL">—<span class="unit">°</span></div></div>
+    <div class="metric"><div class="metric-label">右 足首</div><div class="metric-value" id="ankleR">—<span class="unit">°</span></div></div>
+    <div class="metric"><div class="metric-label">体幹前傾</div><div class="metric-value" id="trunk">—<span class="unit">°</span></div></div>
+  </div>
+
+  <div class="status-row">
+    <div class="status" id="status">モデルを読み込み中...</div>
+    <div class="debug" id="debug"></div>
+    <div class="keys-hint">Space: 再生 ← →: ±5秒 , .: コマ送り Shift+←→: コマ送り J L: ±10秒 F: 全画面</div>
+  </div>
+
+</div>
+
+<script type="module">
+import { PoseLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+// ─── DOM ───
+const video        = document.getElementById('video');
+const canvas       = document.getElementById('canvas');
+const ctx          = canvas.getContext('2d');
+const empty        = document.getElementById('empty');
+const statusEl     = document.getElementById('status');
+const debugEl      = document.getElementById('debug');
+const procOverlay  = document.getElementById('procOverlay');
+const procBarFill  = document.getElementById('procBarFill');
+const procText     = document.getElementById('procText');
+const procEta      = document.getElementById('procEta');
+const trimPanel    = document.getElementById('trimPanel');
+const trimWrap     = document.getElementById('trimWrap');
+const trimStartEl  = document.getElementById('trimStartEl');
+const trimEndEl    = document.getElementById('trimEndEl');
+const trimSelected = document.getElementById('trimSelected');
+const trimDuration = document.getElementById('trimDuration');
+const trimStartTime = document.getElementById('trimStartTime');
+const trimEndTime   = document.getElementById('trimEndTime');
+const seekRow      = document.getElementById('seekRow');
+const playerControls = document.getElementById('playerControls');
+const seekBar      = document.getElementById('seekBar');
+const currentTimeEl = document.getElementById('currentTime');
+const totalTimeEl   = document.getElementById('totalTime');
+const playBtn      = document.getElementById('playBtn');
+const speedSlider  = document.getElementById('speedSlider');
+const speedVal     = document.getElementById('speedVal');
+
+// ─── Config ───
+const MAX_TRIM = 60;
+const PROC_FPS = 30;
+const MODEL_URLS = {
+  heavy: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task",
+  full:  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+  lite:  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task",
+};
+const CONNECTIONS = [
+  [11,12],[11,13],[13,15],[12,14],[14,16],
+  [11,23],[12,24],[23,24],
+  [23,25],[25,27],[27,29],[27,31],[29,31],
+  [24,26],[26,28],[28,30],[28,32],[30,32],
+];
+
+// ─── State ───
+let poseLandmarker  = null;
+let filesetResolver = null;
+let currentModel    = 'heavy';
+let cancelRequested = false;
+let isReady         = false;
+let landmarkStore   = [];
+let totalFrames     = 0;
+let trimStart       = 0;
+let trimEnd         = 0;
+let vfcHandle       = null;
+let renderFrameTimes = [];
+let previewLooping  = false;
+
+// ─── Geometry ───
+function angle(a,b,c){
+  if(!a||!b||!c) return null;
+  const ab={x:a.x-b.x,y:a.y-b.y},cb={x:c.x-b.x,y:c.y-b.y};
+  const dot=ab.x*cb.x+ab.y*cb.y,mag=Math.hypot(ab.x,ab.y)*Math.hypot(cb.x,cb.y);
+  return mag===0?null:Math.acos(Math.max(-1,Math.min(1,dot/mag)))*180/Math.PI;
+}
+function trunkLean(ls,rs,lh,rh){
+  if(!ls||!rs||!lh||!rh) return null;
+  const sm={x:(ls.x+rs.x)/2,y:(ls.y+rs.y)/2},hm={x:(lh.x+rh.x)/2,y:(lh.y+rh.y)/2};
+  return Math.abs(Math.atan2(sm.x-hm.x,hm.y-sm.y)*180/Math.PI);
+}
+function setMetric(id,val){
+  const el=document.getElementById(id);
+  if(val===null||isNaN(val)){el.innerHTML='—<span class="unit">°</span>';return;}
+  el.innerHTML=`${val.toFixed(0)}<span class="unit">°</span>`;
+}
+function clearMetrics(){['kneeL','kneeR','hipL','hipR','ankleL','ankleR','trunk'].forEach(id=>setMetric(id,null));}
+
+// ─── Time formatting ───
+function fmt(sec){
+  const m=Math.floor(sec/60),s=(sec%60);
+  return `${m}:${s<10?'0':''}${s.toFixed(1)}`;
+}
+function fmtShort(sec){
+  const m=Math.floor(sec/60),s=Math.floor(sec%60);
+  return `${m}:${s.toString().padStart(2,'0')}`;
+}
+
+// ─── Draw ───
+const POSE_COLORS = ['#58d6ff','#ff9800','#69f0ae','#ff5252','#e040fb'];
+
+function syncCanvas(){
+  const r=video.getBoundingClientRect();
+  if(canvas.width!==r.width||canvas.height!==r.height){canvas.width=r.width;canvas.height=r.height;}
+}
+function drawOnePose(lm, color){
+  const w=canvas.width,h=canvas.height;
+  ctx.strokeStyle=color;ctx.lineWidth=3;ctx.lineCap='round';
+  for(const [a,b] of CONNECTIONS){
+    const pa=lm[a],pb=lm[b];
+    if(!pa||!pb||(pa.visibility??1)<0.15||(pb.visibility??1)<0.15) continue;
+    ctx.beginPath();ctx.moveTo(pa.x*w,pa.y*h);ctx.lineTo(pb.x*w,pb.y*h);ctx.stroke();
+  }
+  ctx.fillStyle='#fff';
+  for(let i=11;i<lm.length;i++){
+    const p=lm[i];
+    if((p.visibility??1)<0.15) continue;
+    ctx.beginPath();ctx.arc(p.x*w,p.y*h,4,0,Math.PI*2);ctx.fill();
+  }
+}
+function drawSkeleton(poses){
+  syncCanvas();
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(!poses||poses.length===0) return;
+  // メインの人物（最大バウンディングボックス）を最後に描いて最前面に
+  const mainIdx = getMainPoseIndex(poses);
+  poses.forEach((p,i)=>{ if(i!==mainIdx) drawOnePose(p, POSE_COLORS[i%POSE_COLORS.length]); });
+  if(poses[mainIdx]) drawOnePose(poses[mainIdx], POSE_COLORS[0]);
+}
+
+function poseBBox(lm){
+  let minX=1,maxX=0,minY=1,maxY=0,found=false;
+  for(const p of lm){
+    if((p.visibility??1)<0.3) continue;
+    if(p.x<minX)minX=p.x; if(p.x>maxX)maxX=p.x;
+    if(p.y<minY)minY=p.y; if(p.y>maxY)maxY=p.y;
+    found=true;
+  }
+  return found?{minX,maxX,minY,maxY}:null;
+}
+function getMainPoseIndex(poses){
+  let max=0,idx=0;
+  poses.forEach((p,i)=>{
+    const b=poseBBox(p); if(!b) return;
+    const a=(b.maxX-b.minX)*(b.maxY-b.minY);
+    if(a>max){max=a;idx=i;}
+  });
+  return idx;
+}
+function getMainPose(poses){
+  if(!poses||poses.length===0) return null;
+  return poses[getMainPoseIndex(poses)];
+}
+function updateMetrics(poses){
+  const lm = Array.isArray(poses) ? getMainPose(poses) : poses;
+  if(!lm){clearMetrics();return;}
+  setMetric('kneeL', angle(lm[23],lm[25],lm[27]));
+  setMetric('kneeR', angle(lm[24],lm[26],lm[28]));
+  setMetric('hipL',  angle(lm[11],lm[23],lm[25]));
+  setMetric('hipR',  angle(lm[12],lm[24],lm[26]));
+  setMetric('ankleL',angle(lm[25],lm[27],lm[31]));
+  setMetric('ankleR',angle(lm[26],lm[28],lm[32]));
+  setMetric('trunk', trunkLean(lm[11],lm[12],lm[23],lm[24]));
+}
+
+// ─── Model loading ───
+async function loadModel(key){
+  statusEl.textContent=`モデル読み込み中 (${key})...`;
+  statusEl.className='status';
+  if(poseLandmarker){poseLandmarker.close();poseLandmarker=null;}
+  const opts={
+    baseOptions:{modelAssetPath:MODEL_URLS[key],delegate:"GPU"},
+    runningMode:"VIDEO",numPoses:4,
+    minPoseDetectionConfidence:0.3,
+    minPosePresenceConfidence:0.3,
+    minTrackingConfidence:0.3,
+  };
+  try{
+    poseLandmarker=await PoseLandmarker.createFromOptions(filesetResolver,opts);
+    statusEl.textContent=`準備完了 (${key}/GPU)`;
+  }catch{
+    opts.baseOptions.delegate="CPU";
+    poseLandmarker=await PoseLandmarker.createFromOptions(filesetResolver,opts);
+    statusEl.textContent=`準備完了 (${key}/CPU)`;
+  }
+}
+
+statusEl.textContent="モデルを読み込み中...";
+try{
+  filesetResolver=await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+  await loadModel(currentModel);
+}catch(e){
+  statusEl.textContent=`初期化失敗: ${e.message}`;statusEl.className='status error';throw e;
+}
+
+// ─── Trim UI ───
+function updateTrimUI(){
+  const dur=video.duration||0;
+  const s=parseFloat(trimStartEl.value);
+  const e=parseFloat(trimEndEl.value);
+  const pctS=s/dur*100,pctE=e/dur*100;
+  trimSelected.style.left=pctS+'%';
+  trimSelected.style.width=(pctE-pctS)+'%';
+  trimStartTime.textContent=fmt(s);
+  trimEndTime.textContent=fmt(e);
+  const sel=e-s;
+  if(sel<=0){
+    trimDuration.textContent='範囲を選択してください';
+    trimDuration.className='trim-duration';
+  } else if(sel<=MAX_TRIM){
+    trimDuration.textContent=`${sel.toFixed(1)}秒 ✓`;
+    trimDuration.className='trim-duration ok';
+  } else {
+    trimDuration.textContent=`${sel.toFixed(1)}秒 — 60秒以内にしてください`;
+    trimDuration.className='trim-duration over';
+  }
+  document.getElementById('trimConfirmBtn').disabled=(sel<=0||sel>MAX_TRIM);
+}
+
+function showTrimState(){
+  const dur=video.duration||0;
+  trimStartEl.max=dur; trimStartEl.value=0;
+  trimEndEl.max=dur;   trimEndEl.value=Math.min(dur,MAX_TRIM);
+  updateTrimUI();
+  trimPanel.style.display='flex';
+  seekRow.style.display='none';
+  playerControls.style.display='none';
+}
+
+trimStartEl.addEventListener('input',()=>{
+  const s=parseFloat(trimStartEl.value),e=parseFloat(trimEndEl.value);
+  if(s>=e) trimStartEl.value=Math.max(0,e-0.1);
+  video.currentTime=parseFloat(trimStartEl.value);
+  updateTrimUI();
+});
+trimEndEl.addEventListener('input',()=>{
+  const s=parseFloat(trimStartEl.value),e=parseFloat(trimEndEl.value);
+  if(e<=s) trimEndEl.value=Math.min(video.duration,s+0.1);
+  video.currentTime=parseFloat(trimEndEl.value);
+  updateTrimUI();
+});
+
+// Preview loop within trim range
+document.getElementById('trimPreviewBtn').addEventListener('click',()=>{
+  if(previewLooping){
+    video.pause(); previewLooping=false;
+    document.getElementById('trimPreviewBtn').textContent='▶ プレビュー再生';
+    return;
+  }
+  trimStart=parseFloat(trimStartEl.value);
+  trimEnd=parseFloat(trimEndEl.value);
+  video.currentTime=trimStart;
+  video.play();
+  previewLooping=true;
+  document.getElementById('trimPreviewBtn').textContent='⏸ 停止';
+  function checkLoop(){
+    if(!previewLooping) return;
+    if(video.currentTime>=trimEnd){video.currentTime=trimStart;}
+    requestAnimationFrame(checkLoop);
+  }
+  checkLoop();
+});
+
+document.getElementById('trimConfirmBtn').addEventListener('click',()=>{
+  previewLooping=false;
+  video.pause();
+  trimStart=parseFloat(trimStartEl.value);
+  trimEnd=parseFloat(trimEndEl.value);
+  trimPanel.style.display='none';
+  processVideo();
+});
+
+document.getElementById('trimCancelBtn').addEventListener('click',()=>{
+  previewLooping=false; video.pause();
+  trimPanel.style.display='none';
+  empty.style.display='flex';
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+});
+
+document.getElementById('retrimBtn')?.addEventListener('click',()=>{
+  isReady=false;
+  if(vfcHandle){video.cancelVideoFrameCallback(vfcHandle);vfcHandle=null;}
+  seekRow.style.display='none';
+  playerControls.style.display='none';
+  empty.style.display='none';
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  clearMetrics();
+  video.pause();
+  zoomMode=false; applyZoom();
+  document.getElementById('zoomBtn').textContent='🔍 固定ズーム';
+  document.getElementById('zoomBtn').classList.remove('active');
+  trackingZoomMode=false; trackBBox=null;
+  document.getElementById('trackZoomBtn').textContent='📍 追従ズーム';
+  document.getElementById('trackZoomBtn').classList.remove('active');
+  showTrimState();
+});
+
+// ─── Offline processing ───
+async function processVideo(){
+  const dur=trimEnd-trimStart;
+  totalFrames=Math.ceil(dur*PROC_FPS);
+  landmarkStore=new Array(totalFrames).fill(null);
+  cancelRequested=false; isReady=false;
+  procOverlay.style.display='flex';
+  procBarFill.style.width='0%';
+  document.getElementById('procTitle').textContent=`フレームを処理中... (${trimStart.toFixed(1)}s → ${trimEnd.toFixed(1)}s)`;
+
+  const startWall=performance.now();
+  let mpTs=0;
+
+  for(let fi=0;fi<totalFrames;fi++){
+    if(cancelRequested){procOverlay.style.display='none';statusEl.textContent='キャンセルしました';return;}
+    const vt=trimStart+fi/PROC_FPS;
+    video.currentTime=vt;
+    await new Promise(r=>video.addEventListener('seeked',r,{once:true}));
+    try{
+      const res=poseLandmarker.detectForVideo(video,mpTs);
+      if(res.landmarks?.length) landmarkStore[fi]=res.landmarks;
+    }catch{}
+    mpTs+=1000/PROC_FPS;
+
+    if(fi%5===0||fi===totalFrames-1){
+      const pct=((fi+1)/totalFrames*100).toFixed(0);
+      procBarFill.style.width=pct+'%';
+      procText.textContent=`${fi+1} / ${totalFrames} フレーム (${pct}%)`;
+      const elapsed=(performance.now()-startWall)/1000;
+      const eta=elapsed/(fi+1)*(totalFrames-fi-1);
+      procEta.textContent=eta>1?`残り約 ${Math.ceil(eta)} 秒`:'';
+      await new Promise(r=>setTimeout(r,0));
+    }
+  }
+
+  procOverlay.style.display='none';
+  isReady=true;
+  computeGlobalBBox();
+  applyZoom();
+  seekBar.max=totalFrames-1; seekBar.value=0;
+  totalTimeEl.textContent=fmtShort(dur);
+  seekRow.style.display='flex';
+  playerControls.style.display='flex';
+  statusEl.textContent=`処理完了 — ${totalFrames}フレーム (${dur.toFixed(1)}秒)`;
+  video.currentTime=trimStart;
+  startPlayback();
+}
+
+// ─── Playback ───
+function onVideoFrame(now,metadata){
+  if(!isReady) return;
+  const relTime=metadata.mediaTime-trimStart;
+  const fi=Math.max(0,Math.min(totalFrames-1,Math.round(relTime*PROC_FPS)));
+  const raw=landmarkStore[fi];
+  drawSkeleton(raw||null);
+  applyTrackingZoom(raw||null);
+  updateMetrics(raw||null);
+  currentTimeEl.textContent=fmtShort(Math.max(0,relTime));
+  seekBar.value=fi;
+
+  renderFrameTimes.push(now);
+  if(renderFrameTimes.length>30) renderFrameTimes.shift();
+  if(renderFrameTimes.length>=2){
+    const span=renderFrameTimes[renderFrameTimes.length-1]-renderFrameTimes[0];
+    document.getElementById('fps').textContent=Math.round((renderFrameTimes.length-1)/span*1000);
+  }
+  debugEl.textContent=`フレーム ${fi}/${totalFrames-1} | ${raw?`検出${raw.length}人`:'検出—'}`;
+  vfcHandle=video.requestVideoFrameCallback(onVideoFrame);
+}
+
+function startPlayback(){
+  if(vfcHandle) video.cancelVideoFrameCallback(vfcHandle);
+  vfcHandle=video.requestVideoFrameCallback(onVideoFrame);
+  video.loop=false;
+  updatePlayBtn();
+}
+function updatePlayBtn(){playBtn.textContent=video.paused?'▶':'⏸';}
+function togglePlay(){
+  if(!isReady) return;
+  if(video.paused){
+    video.currentTime=Math.max(trimStart,Math.min(video.currentTime,trimEnd));
+    video.play();
+  } else { video.pause(); }
+}
+video.addEventListener('play',updatePlayBtn);
+video.addEventListener('pause',updatePlayBtn);
+video.addEventListener('timeupdate',()=>{
+  if(isReady&&video.currentTime>=trimEnd){video.pause();video.currentTime=trimEnd-0.001;}
+});
+
+// ─── File input ───
+document.getElementById('videoFile').addEventListener('change',async(e)=>{
+  const file=e.target.files[0]; if(!file) return;
+  statusEl.className='status';
+  if(!poseLandmarker){statusEl.textContent='モデル未初期化';statusEl.className='status error';return;}
+  isReady=false; previewLooping=false;
+  if(vfcHandle){video.cancelVideoFrameCallback(vfcHandle);vfcHandle=null;}
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  clearMetrics(); document.getElementById('fps').textContent='—';
+  seekRow.style.display='none';
+  playerControls.style.display='none';
+  empty.style.display='none';
+  video.src=URL.createObjectURL(file);
+  await new Promise(r=>{video.onloadedmetadata=r;});
+  statusEl.textContent=`${file.name} — ${video.duration.toFixed(1)}秒 / ${video.videoWidth}x${video.videoHeight}`;
+  showTrimState();
+});
+
+// ─── Seek bar ───
+seekBar.addEventListener('input',()=>{
+  if(!isReady) return;
+  const fi=parseInt(seekBar.value);
+  const t=trimStart+fi/PROC_FPS;
+  video.currentTime=t;
+  drawSkeleton(landmarkStore[fi]||null);
+  applyTrackingZoom(landmarkStore[fi]||null, true);
+  updateMetrics(landmarkStore[fi]||null);
+  currentTimeEl.textContent=fmtShort(fi/PROC_FPS);
+});
+
+// ─── Player controls ───
+playBtn.addEventListener('click',togglePlay);
+
+function frameStep(delta){
+  if(!isReady) return;
+  if(!video.paused) video.pause();
+  const fi=Math.max(0,Math.min(totalFrames-1,Math.round((video.currentTime-trimStart)*PROC_FPS)+delta));
+  const t=trimStart+fi/PROC_FPS;
+  video.currentTime=t;
+  seekBar.value=fi;
+  drawSkeleton(landmarkStore[fi]||null);
+  applyTrackingZoom(landmarkStore[fi]||null, true);
+  updateMetrics(landmarkStore[fi]||null);
+  currentTimeEl.textContent=fmtShort(fi/PROC_FPS);
+}
+document.getElementById('stepBackBtn').addEventListener('click',()=>frameStep(-1));
+document.getElementById('stepFwdBtn').addEventListener('click',()=>frameStep(1));
+document.getElementById('fullscreenBtn').addEventListener('click',()=>{
+  const stage=document.getElementById('stage');
+  if(!document.fullscreenElement) stage.requestFullscreen?.();
+  else document.exitFullscreen?.();
+});
+
+// ─── Speed ───
+function setSpeed(v){
+  video.playbackRate=v;
+  speedSlider.value=v;
+  speedVal.textContent=v.toFixed(2)+'×';
+  document.querySelectorAll('.speed-preset').forEach(b=>{
+    b.classList.toggle('active',parseFloat(b.dataset.speed)===v);
+  });
+}
+document.getElementById('speedPresets').addEventListener('click',(e)=>{
+  if(e.target.dataset.speed) setSpeed(parseFloat(e.target.dataset.speed));
+});
+speedSlider.addEventListener('input',(e)=>setSpeed(parseFloat(e.target.value)));
+
+// ─── Cancel ───
+document.getElementById('cancelBtn').addEventListener('click',()=>{cancelRequested=true;});
+
+// ─── Model select ───
+document.getElementById('modelSelect').addEventListener('change',async(e)=>{
+  currentModel=e.target.value; await loadModel(currentModel);
+  if(isReady) statusEl.textContent+=` — 動画を再トリムで再処理できます`;
+});
+
+
+// ─── Skeleton only ───
+let skeletonOnly = false;
+document.getElementById('skelOnlyBtn').addEventListener('click', () => {
+  skeletonOnly = !skeletonOnly;
+  video.style.opacity = skeletonOnly ? '0' : '1';
+  const btn = document.getElementById('skelOnlyBtn');
+  btn.textContent = skeletonOnly ? '通常表示に戻す' : 'スケルトンのみ';
+  btn.classList.toggle('active', skeletonOnly);
+});
+
+// ─── Zoom (人物がいる領域だけ拡大) ───
+let zoomMode = false;
+let globalBBox = null;
+
+function computeGlobalBBox(){
+  let minX=1,maxX=0,minY=1,maxY=0,found=false;
+  for(const poses of landmarkStore){
+    if(!poses) continue;
+    for(const pose of poses){
+      for(const p of pose){
+        if((p.visibility??1)<0.3) continue;
+        if(p.x<minX)minX=p.x; if(p.x>maxX)maxX=p.x;
+        if(p.y<minY)minY=p.y; if(p.y>maxY)maxY=p.y;
+        found=true;
+      }
+    }
+  }
+  globalBBox = found ? {minX,maxX,minY,maxY} : null;
+}
+
+function applyZoom(){
+  if(zoomMode && globalBBox){
+    const pad=0.08;
+    const minX=Math.max(0,globalBBox.minX-pad);
+    const maxX=Math.min(1,globalBBox.maxX+pad);
+    const minY=Math.max(0,globalBBox.minY-pad);
+    const maxY=Math.min(1,globalBBox.maxY+pad);
+    const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+    const w=maxX-minX, h=maxY-minY;
+    const scale=Math.min(1/w,1/h);
+    const origin=`${cx*100}% ${cy*100}%`;
+    const transform=`scale(${scale})`;
+    video.style.transformOrigin=origin;
+    video.style.transform=transform;
+    canvas.style.transformOrigin=origin;
+    canvas.style.transform=transform;
+  } else {
+    video.style.transform=''; video.style.transformOrigin='';
+    canvas.style.transform=''; canvas.style.transformOrigin='';
+  }
+}
+
+document.getElementById('zoomBtn').addEventListener('click', () => {
+  if(!isReady||!globalBBox){statusEl.textContent='検出された人物がいません';return;}
+  zoomMode = !zoomMode;
+  if(zoomMode && trackingZoomMode){
+    trackingZoomMode=false; trackBBox=null;
+    document.getElementById('trackZoomBtn').textContent='📍 追従ズーム';
+    document.getElementById('trackZoomBtn').classList.remove('active');
+  }
+  applyZoom();
+  const btn = document.getElementById('zoomBtn');
+  btn.textContent = zoomMode ? '🔍 固定ズーム解除' : '🔍 固定ズーム';
+  btn.classList.toggle('active', zoomMode);
+});
+
+// ─── Tracking zoom (per-frame dynamic zoom) ───
+let trackingZoomMode = false;
+let trackBBox = null;
+
+function applyTrackingZoom(poses, immediate=false){
+  if(!trackingZoomMode) return;
+  const main = getMainPose(poses);
+  const bbox = main ? poseBBox(main) : null;
+  if(!bbox) return; // 検出なし→直前のトランスフォームを維持
+
+  if(!trackBBox || immediate){
+    trackBBox = {...bbox};
+  } else {
+    const a = 0.3;
+    trackBBox = {
+      minX: trackBBox.minX*(1-a)+bbox.minX*a,
+      maxX: trackBBox.maxX*(1-a)+bbox.maxX*a,
+      minY: trackBBox.minY*(1-a)+bbox.minY*a,
+      maxY: trackBBox.maxY*(1-a)+bbox.maxY*a,
+    };
+  }
+  const pad=0.1;
+  const minX=Math.max(0,trackBBox.minX-pad);
+  const maxX=Math.min(1,trackBBox.maxX+pad);
+  const minY=Math.max(0,trackBBox.minY-pad);
+  const maxY=Math.min(1,trackBBox.maxY+pad);
+  const cx=(minX+maxX)/2, cy=(minY+maxY)/2;
+  const w=maxX-minX, h=maxY-minY;
+  const scale=Math.min(1/w,1/h);
+  const origin=`${cx*100}% ${cy*100}%`;
+  const transform=`scale(${scale})`;
+  video.style.transformOrigin=origin; video.style.transform=transform;
+  canvas.style.transformOrigin=origin; canvas.style.transform=transform;
+}
+
+document.getElementById('trackZoomBtn').addEventListener('click',()=>{
+  if(!isReady){return;}
+  trackingZoomMode=!trackingZoomMode;
+  if(trackingZoomMode){
+    if(zoomMode){
+      zoomMode=false;
+      video.style.transform=''; video.style.transformOrigin='';
+      canvas.style.transform=''; canvas.style.transformOrigin='';
+      document.getElementById('zoomBtn').textContent='🔍 固定ズーム';
+      document.getElementById('zoomBtn').classList.remove('active');
+    }
+    trackBBox=null;
+    const fi=Math.max(0,Math.min(totalFrames-1,Math.round((video.currentTime-trimStart)*PROC_FPS)));
+    applyTrackingZoom(landmarkStore[fi]||null,true);
+  } else {
+    trackBBox=null;
+    video.style.transform=''; video.style.transformOrigin='';
+    canvas.style.transform=''; canvas.style.transformOrigin='';
+  }
+  const btn=document.getElementById('trackZoomBtn');
+  btn.textContent=trackingZoomMode?'📍 追従ズーム解除':'📍 追従ズーム';
+  btn.classList.toggle('active',trackingZoomMode);
+});
+
+// ─── Keyboard ───
+document.addEventListener('keydown',(e)=>{
+  if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName)) return;
+  switch(e.key){
+    case ' ':         e.preventDefault(); togglePlay(); break;
+    case 'ArrowLeft': e.preventDefault();
+      if(e.shiftKey) frameStep(-1);
+      else if(isReady) video.currentTime=Math.max(trimStart,video.currentTime-5); break;
+    case 'ArrowRight':e.preventDefault();
+      if(e.shiftKey) frameStep(1);
+      else if(isReady) video.currentTime=Math.min(trimEnd,video.currentTime+5); break;
+    case 'j':case 'J': if(isReady) video.currentTime=Math.max(trimStart,video.currentTime-10); break;
+    case 'l':case 'L': if(isReady) video.currentTime=Math.min(trimEnd,video.currentTime+10); break;
+    case ',': frameStep(-1); break;
+    case '.': frameStep(1); break;
+    case 'f':case 'F': document.getElementById('fullscreenBtn').click(); break;
+  }
+});
+
+window.addEventListener('error',e=>{statusEl.textContent=`エラー: ${e.message}`;statusEl.className='status error';});
+window.addEventListener('unhandledrejection',e=>{statusEl.textContent=`エラー: ${e.reason?.message||e.reason}`;statusEl.className='status error';});
+</script>
+</body>
+</html>
