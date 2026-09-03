@@ -2,9 +2,15 @@
 """
 ナレーションの音声合成。
 
-既定は Open JTalk（pyopenjtalk）。ネットワークもAPIキーも要らず、完全にオフラインで動く。
-声を差し替えたいときは synth_sentence() だけを別エンジン（VOICEVOX / Azure / ElevenLabs 等）に
-置き換えれば、他のコードは一切変更しなくてよい。
+既定は Open JTalk（pyopenjtalk）。ネットワークもAPIキーも要らず完全にオフラインで動く。
+声は VOICE で切り替える:
+
+  "nitech"  … pyopenjtalk 同梱の男性voice（Nagoya Institute of Technology）
+  "tohoku"  … 東北大学 濱田研 の女性voice tohoku-f01（CC BY 4.0 / 表記が必要）
+
+より自然な声にしたいときは synth_sentence() だけを別エンジン
+（VOICEVOX / Azure / ElevenLabs / 自分の録音）に差し替えればよく、
+他のコードは一切変更しなくてよい。
 """
 
 import hashlib
@@ -12,16 +18,36 @@ import pathlib
 
 import numpy as np
 import pyopenjtalk
+from pyopenjtalk.htsengine import HTSEngine
+
+HERE = pathlib.Path(__file__).resolve().parent
+VOICES = HERE.parent / "assets" / "voices"
+CACHE = HERE.parent / "out" / "_voice"
 
 SR = 48000          # Open JTalk の出力サンプリングレート
+VOICE = "tohoku"    # "nitech" か "tohoku"
 SPEED = 1.0         # 1.0 より小さいとゆっくり
 HALF_TONE = 0.0     # 声の高さ（半音）
 
-HERE = pathlib.Path(__file__).resolve().parent
-CACHE = HERE.parent / "out" / "_voice"
+VOICE_FILES = {
+    "nitech": pyopenjtalk.DEFAULT_HTS_VOICE,
+    "tohoku": str(VOICES / "tohoku-f01-neutral.htsvoice"),
+}
 
 # 文の切れ目と、そこに入れる無音の長さ（秒）
-PAUSE_AFTER = {"。": 0.34, "？": 0.42, "！": 0.36, "、": 0.0}
+PAUSE_AFTER = {"。": 0.34, "？": 0.42, "！": 0.36}
+
+_engines = {}
+
+
+def engine(voice=None):
+    key = voice or VOICE
+    if key not in _engines:
+        path = VOICE_FILES[key]
+        _engines[key] = HTSEngine(path.encode() if isinstance(path, str) else path)
+    e = _engines[key]
+    e.set_speed(SPEED)
+    return e
 
 
 def split_sentences(text):
@@ -37,17 +63,17 @@ def split_sentences(text):
     return out
 
 
-def synth_sentence(sentence):
+def synth_sentence(sentence, voice=None):
     """1文を合成して float32 の波形（-1.0〜1.0）を返す。"""
+    v = voice or VOICE
     CACHE.mkdir(parents=True, exist_ok=True)
-    key = hashlib.sha1(f"{sentence}|{SPEED}|{HALF_TONE}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{sentence}|{v}|{SPEED}|{HALF_TONE}".encode()).hexdigest()[:16]
     cached = CACHE / f"{key}.npy"
     if cached.exists():
         return np.load(cached)
 
-    x, sr = pyopenjtalk.tts(sentence, speed=SPEED, half_tone=HALF_TONE)
-    assert sr == SR, f"想定外のサンプリングレート: {sr}"
-    x = x.astype(np.float32) / 32768.0
+    labels = pyopenjtalk.extract_fullcontext(sentence)
+    x = np.asarray(engine(v).synthesize(labels), dtype=np.float32) / 32768.0
     x = trim_silence(x)
     np.save(cached, x)
     return x
@@ -69,7 +95,7 @@ def silence(seconds):
     return np.zeros(int(round(seconds * SR)), dtype=np.float32)
 
 
-def synth_narration(text):
+def synth_narration(text, voice=None):
     """
     ナレーション全体を合成する。
     戻り値: (波形, [(開始秒, 終了秒, 文), ...])  ← 字幕はこのタイムスタンプから作る
@@ -77,7 +103,7 @@ def synth_narration(text):
     parts, marks, t = [], [], 0.0
     sentences = split_sentences(text)
     for i, sentence in enumerate(sentences):
-        wav = synth_sentence(sentence)
+        wav = synth_sentence(sentence, voice)
         dur = len(wav) / SR
         marks.append((t, t + dur, sentence))
         parts.append(wav)
