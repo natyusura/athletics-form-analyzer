@@ -1,0 +1,10 @@
+# 中間生成物はコミットしない（再生成できる）
+out/*
+!out/video.mp4
+!out/thumbnail.png
+!out/subtitles.srt
+!out/chapters.txt
+!out/description.txt
+!out/tags.txt
+__pycache__/
+*.pyc
