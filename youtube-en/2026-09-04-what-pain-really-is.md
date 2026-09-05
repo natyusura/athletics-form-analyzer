@@ -50,3 +50,11 @@ counterintuitive, and dense with real, citable science.
 - English narration only — no kanji reading-validation pass required.
 - Audio spot-check not required (per the request).
 - Publish when rendered; no hold for approval.
+
+## Result
+
+Published 2026-09-05 05:21 UTC — https://youtu.be/eahlLxu-yDs
+
+- Runtime 46m26s, 1173.6 MB
+- 327 scenes, 77k frames; render ~4h40m
+- All 11 segments passed the freeze check; thumbnail, chapters and description set
