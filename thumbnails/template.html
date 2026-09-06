@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>サムネイル生成 - 「〇〇の正体」シリーズ</title>
+<link rel="stylesheet" href="assets/font.css">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { background:#20242c; }
+  body { display:flex; align-items:flex-start; justify-content:flex-start; }
+
+  /* YouTube サムネイルの実寸 */
+  .frame {
+    position:relative; width:1280px; height:720px; overflow:hidden;
+    font-family:'Noto Sans JP','Hiragino Kaku Gothic ProN','Yu Gothic',IPAGothic,sans-serif;
+    font-weight:900; color:#fff; -webkit-font-smoothing:antialiased;
+    background:#080d1a;
+  }
+
+  /* ---------- 背景 ---------- */
+  .bg { position:absolute; inset:0; }
+  .bg-base  { background:radial-gradient(125% 95% at 76% 22%, #1d3f74 0%, #0e1c36 46%, #060b16 100%); }
+  .bg-glow  { background:radial-gradient(34% 42% at 72% 26%, rgba(255,180,60,.26), transparent 70%); }
+  .bg-grid  { background-image:linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px),
+                               linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px);
+              background-size:64px 64px;
+              mask-image:linear-gradient(180deg,#000,transparent 88%); }
+  .vignette { box-shadow:inset 0 0 210px 55px rgba(0,0,0,.62); }
+
+  /* ---------- テキスト ---------- */
+  .copy { position:absolute; left:56px; top:0; width:716px; height:100%;
+          display:flex; flex-direction:column; justify-content:center; align-items:flex-start; }
+
+  .kicker { display:inline-flex; align-items:center; gap:14px;
+            font-size:36px; color:#ffe9a8; margin-bottom:20px; }
+  .kicker .bar { width:14px; height:40px; background:#ff3b30; border-radius:3px; }
+
+  /* シリーズ共通ルール：タイトル「〇〇の正体」が画面で一番大きい */
+  .title { line-height:1.0; letter-spacing:-.015em;
+           text-shadow:0 9px 0 rgba(0,0,0,.6), -4px 0 0 rgba(0,0,0,.5), 4px 0 0 rgba(0,0,0,.5),
+                       0 0 52px rgba(80,160,255,.45); }
+  .title span { display:block; font-size:152px; }
+  .title .l1 { color:#ffffff; }
+  .title .l2 { color:#ffd21e; }
+
+  .rule { width:580px; height:7px; margin:28px 0 24px; border-radius:4px;
+          background:linear-gradient(90deg,#ff3b30,#ffd21e 55%, transparent); }
+
+  .sub { font-size:44px; font-weight:700; line-height:1.3; color:#e2ebf8; white-space:nowrap; }
+  .sub em { font-style:normal; color:#ffd21e; }
+
+  /* ---------- 図解 ---------- */
+  .figure { position:absolute; right:30px; top:0; width:474px; height:720px;
+            /* パネルの内側の端をぼかして、背景に溶け込ませる */
+            mask-image:linear-gradient(90deg, transparent 0, #000 14%, #000 100%);
+            -webkit-mask-image:linear-gradient(90deg, transparent 0, #000 14%, #000 100%); }
+  .figure svg { width:100%; height:100%; display:block; }
+
+  /* ---------- バリエーション ---------- */
+  /* B：図解を左・テキストを右に反転 */
+  .v-b .copy   { left:auto; right:56px; align-items:flex-end; text-align:right; }
+  .v-b .kicker { flex-direction:row-reverse; }
+  .v-b .rule   { background:linear-gradient(270deg,#ff3b30,#ffd21e 55%, transparent); }
+  .v-b .figure { right:auto; left:30px;
+                 mask-image:linear-gradient(270deg, transparent 0, #000 14%, #000 100%);
+                 -webkit-mask-image:linear-gradient(270deg, transparent 0, #000 14%, #000 100%); }
+  .v-b .bg-base { background:radial-gradient(125% 95% at 24% 22%, #1d3f74 0%, #0e1c36 46%, #060b16 100%); }
+  .v-b .bg-glow { background:radial-gradient(34% 42% at 28% 26%, rgba(255,180,60,.26), transparent 70%); }
+  .v-b .title .l2 { color:#ff5a3c; }
+
+  /* C：暖色寄り・赤アクセント */
+  .v-c .bg-base { background:radial-gradient(125% 95% at 76% 24%, #4a2412 0%, #201017 45%, #0a0608 100%); }
+  .v-c .bg-glow { background:radial-gradient(36% 44% at 72% 26%, rgba(255,120,40,.3), transparent 70%); }
+  .v-c .kicker  { color:#ffd0a8; }
+  .v-c .title   { text-shadow:0 9px 0 rgba(0,0,0,.6), -4px 0 0 rgba(0,0,0,.5), 4px 0 0 rgba(0,0,0,.5),
+                              0 0 52px rgba(255,120,40,.45); }
+  .v-c .title .l2 { color:#ff4d2e; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+const P = new URLSearchParams(location.search);
+const cfg = {
+  variant: P.get('v')      || 'a',
+  kicker : P.get('kicker') ?? 'イメージだけで語られがち',
+  l1     : P.get('l1')     ?? '温室効果',
+  l2     : P.get('l2')     ?? 'の正体',
+  sub    : P.get('sub')    ?? '光は通す。熱は<em>返す</em>。',
+  fig    : P.get('fig')    ?? 'greenhouse'
+};
+
+/* ==========================================================================
+   温室効果の断面図
+     ・上から差す太陽光（黄）は CO₂ の層を素通りして地表に届く
+     ・地表から出ていく熱（赤）は層の下で跳ね返され、地表へ戻る
+   小さく表示されても仕組みが読み取れるよう、要素は最小限にした。
+   矢印が層を横切るのは左半分だけ、跳ね返りは右半分だけ、と
+   ゾーンを分けて線が交差しないようにしている。
+   ========================================================================== */
+function greenhouse(){
+  const W = 474, H = 720;
+  const gasTop = 268, gasBot = 340;   // 温室効果ガスの層
+  const groundY = 576;                // 地表
+  const bounceY = gasBot + 20;        // 熱が跳ね返る高さ（層の直下）
+
+  // 太陽光：左ゾーンを斜めに貫通
+  const rays = [[88,132,196,548],[168,132,276,548]].map(([x1,y1,x2,y2]) =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="url(#rayGrad)"
+           stroke-width="13" stroke-linecap="round" marker-end="url(#arrowSun)"/>`).join('');
+
+  // 地表の熱：右ゾーンで上昇 → 層の下で反転 → 地表へ戻る
+  const bounces = [300, 388].map(x =>
+    `<path d="M ${x} ${groundY-16} L ${x} ${bounceY}
+              C ${x+8} ${bounceY-26}, ${x+50} ${bounceY-26}, ${x+58} ${bounceY}
+              L ${x+58} ${groundY-20}"
+           stroke="#ff5a3c" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"
+           fill="none" marker-end="url(#arrowHeat)"/>`).join('');
+
+  return `
+<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg"
+     font-family="'Noto Sans JP',sans-serif" font-weight="900">
+  <defs>
+    <linearGradient id="rayGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6c9"/><stop offset="1" stop-color="#ffd21e"/></linearGradient>
+    <radialGradient id="sunGrad">
+      <stop offset="0" stop-color="#fffbe6"/><stop offset=".55" stop-color="#ffd21e"/>
+      <stop offset="1" stop-color="#ff9d00"/></radialGradient>
+    <linearGradient id="gasGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"  stop-color="rgba(130,205,255,.06)"/>
+      <stop offset=".5" stop-color="rgba(130,205,255,.30)"/>
+      <stop offset="1"  stop-color="rgba(130,205,255,.06)"/></linearGradient>
+    <linearGradient id="groundGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f8a55"/><stop offset="1" stop-color="#0f2a1a"/></linearGradient>
+    <marker id="arrowSun" viewBox="0 0 12 12" refX="6.5" refY="6" markerWidth="4" markerHeight="4" orient="auto">
+      <path d="M1 1 L11 6 L1 11 z" fill="#ffd21e"/></marker>
+    <marker id="arrowHeat" viewBox="0 0 12 12" refX="6.5" refY="6" markerWidth="4" markerHeight="4" orient="auto">
+      <path d="M1 1 L11 6 L1 11 z" fill="#ff5a3c"/></marker>
+    <filter id="soft" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="18"/></filter>
+  </defs>
+
+  <!-- 太陽 -->
+  <circle cx="72" cy="92" r="86" fill="#ffd21e" opacity=".30" filter="url(#soft)"/>
+  <circle cx="72" cy="92" r="50" fill="url(#sunGrad)"/>
+
+  <!-- 温室効果ガスの層 -->
+  <rect x="0" y="${gasTop}" width="${W}" height="${gasBot-gasTop}" fill="url(#gasGrad)"/>
+  <line x1="0" y1="${gasTop}" x2="${W}" y2="${gasTop}" stroke="#8fd0ff" stroke-width="3.5" stroke-dasharray="16 11" opacity=".9"/>
+  <line x1="0" y1="${gasBot}" x2="${W}" y2="${gasBot}" stroke="#8fd0ff" stroke-width="3.5" stroke-dasharray="16 11" opacity=".9"/>
+  <g transform="translate(252 ${gasTop+6})">
+    <rect x="0" y="0" width="190" height="60" rx="16" fill="#0b1526" stroke="#8fd0ff" stroke-width="3.5"/>
+    <text x="95" y="41" text-anchor="middle" font-size="32" fill="#8fd0ff">CO₂の層</text>
+  </g>
+
+  <!-- 地表 -->
+  <rect x="0" y="${groundY}" width="${W}" height="${H-groundY}" fill="url(#groundGrad)"/>
+  <path d="M0 ${groundY} C 70 ${groundY-26}, 130 ${groundY-4}, 196 ${groundY-18}
+           C 268 ${groundY-33}, 330 ${groundY-2}, 396 ${groundY-16}
+           C 432 ${groundY-24}, 456 ${groundY-6}, ${W} ${groundY-12}
+           L ${W} ${groundY+14} L 0 ${groundY+14} Z" fill="#2f8a55"/>
+  <path d="M0 ${groundY} C 70 ${groundY-26}, 130 ${groundY-4}, 196 ${groundY-18}
+           C 268 ${groundY-33}, 330 ${groundY-2}, 396 ${groundY-16}
+           C 432 ${groundY-24}, 456 ${groundY-6}, ${W} ${groundY-12}"
+        fill="none" stroke="#61e693" stroke-width="7" opacity=".95"/>
+
+  ${rays}
+  ${bounces}
+
+  <!-- 見出しラベル -->
+  <g transform="translate(140 22)">
+    <rect x="0" y="0" width="306" height="56" rx="13" fill="#ffd21e"/>
+    <text x="153" y="39" text-anchor="middle" font-size="30" fill="#20180a">太陽の光は通す</text>
+  </g>
+  <g transform="translate(44 ${groundY+30})">
+    <rect x="0" y="0" width="362" height="60" rx="13" fill="#ff3b30"/>
+    <text x="181" y="42" text-anchor="middle" font-size="31" fill="#ffffff">地表の熱は逃がさない</text>
+  </g>
+</svg>`;
+}
+
+const FIGURES = { greenhouse };
+
+function render(){
+  const f = document.createElement('div');
+  f.className = 'frame v-' + cfg.variant;
+  f.innerHTML = `
+    <div class="bg bg-base"></div>
+    <div class="bg bg-glow"></div>
+    <div class="bg bg-grid"></div>
+    <div class="figure">${(FIGURES[cfg.fig] || greenhouse)()}</div>
+    <div class="copy">
+      <div class="kicker"><span class="bar"></span>${cfg.kicker}</div>
+      <div class="title"><span class="l1">${cfg.l1}</span><span class="l2">${cfg.l2}</span></div>
+      <div class="rule"></div>
+      <div class="sub">${cfg.sub}</div>
+    </div>
+    <div class="bg vignette"></div>`;
+  document.getElementById('root').appendChild(f);
+}
+render();
+</script>
+</body>
+</html>
